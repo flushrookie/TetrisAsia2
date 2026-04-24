@@ -2,37 +2,42 @@
 <html lang="no">
 <head>
   <meta charset="UTF-8">
-  <title>Asia‑Tetris med Flaggquiz</title>
+  <title>Tetris Asia – Lær flagg</title>
   <style>
     body {
       background: #111;
-      color: #fff;
+      color: white;
       font-family: Arial, sans-serif;
       text-align: center;
     }
+
     canvas {
-      background: #000;
-      border: 3px solid #fff;
+      background: black;
+      border: 3px solid white;
       margin-top: 20px;
     }
-    #quiz {
+
+    #quizOverlay {
       position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
+      inset: 0;
       background: rgba(0,0,0,0.9);
       display: none;
       align-items: center;
       justify-content: center;
     }
+
     #quizBox {
       background: #222;
       padding: 30px;
       border-radius: 10px;
-      width: 300px;
+      width: 320px;
     }
+
     .flag {
       font-size: 80px;
+      margin-bottom: 15px;
     }
+
     button {
       width: 100%;
       margin-top: 10px;
@@ -44,55 +49,65 @@
 </head>
 <body>
 
-<h1>🧱 Asia‑Tetris 🏳️</h1>
-<p>Fullfør en linje for å få et flagg‑spørsmål!</p>
+<h1>🧱 Tetris Asia</h1>
+<p>Fullfør en linje → svar på flagg‑quiz!</p>
 
-<canvas id="game" width="300" height="600"></canvas>
+<canvas id="tetris" width="300" height="600"></canvas>
 
-<div id="quiz">
+<div id="quizOverlay">
   <div id="quizBox">
-    <div class="flag" id="flag"></div>
-    <div id="answers"></div>
+    <div id="quizFlag" class="flag"></div>
+    <div id="quizAnswers"></div>
   </div>
 </div>
 
 <script>
-const canvas = document.getElementById("game");
+/* ======================
+   GRUNNLEGGENDE OPPSETT
+====================== */
+
+const canvas = document.getElementById("tetris");
 const ctx = canvas.getContext("2d");
+
 const scale = 30;
 ctx.scale(scale, scale);
 
-const rows = 20;
-const cols = 10;
+const ROWS = 20;
+const COLS = 10;
 
-let arena = Array.from({ length: rows }, () => Array(cols).fill(0));
+/* ======================
+   TETRIS-DATA
+====================== */
 
-const pieces = {
-  T: [[0,1,0],[1,1,1]],
-  O: [[1,1],[1,1]],
-  L: [[0,0,1],[1,1,1]],
-  J: [[1,0,0],[1,1,1]],
-  I: [[1,1,1,1]],
-  S: [[0,1,1],[1,1,0]],
-  Z: [[1,1,0],[0,1,1]]
-};
+const pieces = [
+  [[1,1,1,1]],               // I
+  [[1,1],[1,1]],             // O
+  [[0,1,0],[1,1,1]],         // T
+  [[1,0,0],[1,1,1]],         // J
+  [[0,0,1],[1,1,1]],         // L
+  [[0,1,1],[1,1,0]],         // S
+  [[1,1,0],[0,1,1]]          // Z
+];
 
-let player = {
+const arena = Array.from({length: ROWS}, () =>
+  Array(COLS).fill(0)
+);
+
+const player = {
   pos: {x: 3, y: 0},
   matrix: null
 };
 
-function createPiece() {
-  const types = Object.keys(pieces);
-  return pieces[types[Math.floor(Math.random()*types.length)]];
-}
+/* ======================
+   TEGNING
+====================== */
 
 function drawMatrix(matrix, offset) {
-  matrix.forEach((row,y) => {
-    row.forEach((value,x) => {
+  matrix.forEach((row, y) => {
+    row.forEach((value, x) => {
       if (value) {
-        ctx.fillStyle = "lime";
-        ctx.fillRect(x+offset.x, y+offset.y, 1, 1);
+        ctx.fillStyle = "#00ffcc";
+        ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
       }
     });
   });
@@ -100,17 +115,26 @@ function drawMatrix(matrix, offset) {
 
 function draw() {
   ctx.fillStyle = "#000";
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-  drawMatrix(arena, {x:0,y:0});
+  ctx.fillRect(0, 0, COLS, ROWS);
+  drawMatrix(arena, {x:0, y:0});
   drawMatrix(player.matrix, player.pos);
 }
 
+/* ======================
+   SPILL-LOGIKK
+====================== */
+
 function collide() {
-  for (let y=0;y<player.matrix.length;y++) {
-    for (let x=0;x<player.matrix[y].length;x++) {
-      if (player.matrix[y][x] &&
-          (arena[y+player.pos.y] &&
-           arena[y+player.pos.y][x+player.pos.x]) !== 0) {
+  for (let y = 0; y < player.matrix.length; y++) {
+    for (let x = 0; x < player.matrix[y].length; x++) {
+      if (
+        player.matrix[y][x] &&
+        (
+          arena[y + player.pos.y] === undefined ||
+          arena[y + player.pos.y][x + player.pos.x] === undefined ||
+          arena[y + player.pos.y][x + player.pos.x] !== 0
+        )
+      ) {
         return true;
       }
     }
@@ -119,27 +143,27 @@ function collide() {
 }
 
 function merge() {
-  player.matrix.forEach((row,y) => {
-    row.forEach((value,x) => {
+  player.matrix.forEach((row, y) => {
+    row.forEach((value, x) => {
       if (value) {
-        arena[y+player.pos.y][x+player.pos.x] = 1;
+        arena[y + player.pos.y][x + player.pos.x] = 1;
       }
     });
   });
 }
 
 function sweep() {
-  for (let y = arena.length - 1; y >= 0; y--) {
-    if (arena[y].every(v => v !== 0)) {
-      arena.splice(y,1);
-      arena.unshift(Array(cols).fill(0));
-      askQuestion();
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (arena[y].every(cell => cell !== 0)) {
+      arena.splice(y, 1);
+      arena.unshift(Array(COLS).fill(0));
+      showQuiz();
       return;
     }
   }
 }
 
-function playerDrop() {
+function drop() {
   player.pos.y++;
   if (collide()) {
     player.pos.y--;
@@ -150,7 +174,7 @@ function playerDrop() {
 }
 
 function resetPlayer() {
-  player.matrix = createPiece();
+  player.matrix = pieces[Math.floor(Math.random() * pieces.length)];
   player.pos.y = 0;
   player.pos.x = 3;
 }
@@ -158,23 +182,4 @@ function resetPlayer() {
 document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") player.pos.x--;
   if (e.key === "ArrowRight") player.pos.x++;
-  if (e.key === "ArrowDown") playerDrop();
-});
 
-resetPlayer();
-
-let lastTime = 0;
-function update(time = 0) {
-  if (time - lastTime > 500 && !quizActive) {
-    playerDrop();
-    lastTime = time;
-  }
-  draw();
-  requestAnimationFrame(update);
-}
-update();
-
-/* QUIZ */
-
-const questions = [
-  {flag:"🇯🇵", correct:"Japan", answers:["Kina","Japan","Thailand","Vietnam"]},
